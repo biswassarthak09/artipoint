@@ -15,7 +15,7 @@ import open3d as o3d
 from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
-from ripl_articulation import solve_articulation_from_poses
+# from ripl_articulation import solve_articulation_from_poses
 
 from artipoint.dataloader.arti4d import Arti4DDataset
 from artipoint.factor_graph.pose_est import PoseEstFactorGraph
@@ -484,6 +484,38 @@ class ArtiPoint:
                 np.save(os.path.join(seg_path, "poses.npy"), poses)
         loguru.logger.info(f"Results saved to {save_path}")
 
+
+    def get_hand_segments(self) -> List[Tuple[int, int]]:
+        segments = []
+        if self.cfg.segmentation.use_gt_cues:
+            # read gt cues csv file
+            gt_cues_path = os.path.join(self.cfg.dataset.root_path, "matched_cues.csv")
+            if not os.path.exists(gt_cues_path):
+                raise FileNotFoundError(
+                    f"Could not find GT cues file at {gt_cues_path}"
+                )
+            
+            with open(gt_cues_path, "r") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    if row.get("VERIFICATION", "").strip().upper() == "VERIFIED":
+                        start = int(row["CUE_START"])
+                        end = int(row["CUE_END"])
+                        segments.append((start, end))
+                loguru.logger.info(
+                    f"Loaded {len(segments)} GT segments from {gt_cues_path}"
+                )
+        elif (
+            not self.cfg.debugging.segment_selection_enabled
+            and not self.cfg.debugging.load_intermediate_results
+        ):
+            segments = self.extract_hand_segments()
+        else:
+            segments = [tuple(seg) for seg in self.cfg.debugging.specific_segments]
+        
+        return segments
+    
+
     def run(self):
         loguru.logger.info(f"Configuration: \n{OmegaConf.to_yaml(self.cfg)}")
 
@@ -520,31 +552,7 @@ class ArtiPoint:
             )
 
         # Extract hand action segments
-        if self.cfg.segmentation.use_gt_cues:
-            # read gt cues csv file
-            gt_cues_path = os.path.join(self.cfg.dataset.root_path, "matched_cues.csv")
-            if not os.path.exists(gt_cues_path):
-                raise FileNotFoundError(
-                    f"Could not find GT cues file at {gt_cues_path}"
-                )
-            segments = []
-            with open(gt_cues_path, "r") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if row.get("VERIFICATION", "").strip().upper() == "VERIFIED":
-                        start = int(row["CUE_START"])
-                        end = int(row["CUE_END"])
-                        segments.append((start, end))
-                loguru.logger.info(
-                    f"Loaded {len(segments)} GT segments from {gt_cues_path}"
-                )
-        elif (
-            not self.cfg.debugging.segment_selection_enabled
-            and not self.cfg.debugging.load_intermediate_results
-        ):
-            segments = self.extract_hand_segments()
-        else:
-            segments = [tuple(seg) for seg in self.cfg.debugging.specific_segments]
+        segments = self.get_hand_segments()
 
         # Save segments to file
         if self.cfg.debugging.save_intermediate_results:

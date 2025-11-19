@@ -24,6 +24,8 @@
 *.tar
 *.csv
 
+arti4d/
+
 third-party/gtsam/build/
 third-party/gtsam-install/
 
